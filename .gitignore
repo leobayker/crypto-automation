@@ -1,0 +1,20 @@
+# Credentials
+.env
+credentials.py
+
+# Generated files
+schema.proto
+schema_pb2.py
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
