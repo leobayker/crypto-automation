@@ -198,19 +198,42 @@ def get_market_info(api_url: str, symbol: str) -> dict:
     raise ValueError(f"Ринок '{symbol}' не знайдено")
 
 
-def get_mark_price(api_url: str, market_id: int):
-    resp = requests.get(f"{api_url}/market/{market_id}/orderbook", timeout=10)
-    resp.raise_for_status()
-    data = resp.json()
-    asks = data.get("asks", [])
-    bids = data.get("bids", [])
-    if asks and bids:
-        return (float(asks[0][0]) + float(bids[0][0])) / 2
-    elif asks:
-        return float(asks[0][0])
-    elif bids:
-        return float(bids[0][0])
+def get_index_price(api_url: str, market_id: int) -> float | None:
+    """
+    Бере index price з /market/{id}/stats.
+    Це та сама ціна яку платформа використовує для розрахунку ліквідацій.
+    Не реагує на spike в orderbook — стабільніша за mid price.
+    """
+    try:
+        resp = requests.get(f"{api_url}/market/{market_id}/stats", timeout=5)
+        resp.raise_for_status()
+        price = resp.json().get("indexPrice")
+        if price is not None:
+            return float(price)
+    except Exception as e:
+        logger.warning(f"get_index_price failed: {e}, falling back to orderbook mid")
+
+    # Fallback: orderbook mid (як було раніше)
+    try:
+        resp = requests.get(f"{api_url}/market/{market_id}/orderbook", timeout=10)
+        resp.raise_for_status()
+        data = resp.json()
+        asks = data.get("asks", [])
+        bids = data.get("bids", [])
+        if asks and bids:
+            return (float(asks[0][0]) + float(bids[0][0])) / 2
+        elif asks:
+            return float(asks[0][0])
+        elif bids:
+            return float(bids[0][0])
+    except Exception as e:
+        logger.error(f"get_index_price fallback also failed: {e}")
+
     return None
+
+
+# Залишаємо старе ім'я як alias для сумісності
+get_mark_price = get_index_price
 
 # ─── Side / FillMode константи ───────────────────────────────────
 

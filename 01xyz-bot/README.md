@@ -14,9 +14,14 @@ hedge1 account → SHORT X1 SUI  (X1 + X2 = X)
 hedge2 account → SHORT X2 SUI
 ```
 
-Guardian monitors price 24/7 and closes all positions if either trigger fires:
+Guardian monitors **index price** 24/7 and closes all positions if either trigger fires:
+
 - **Lower trigger** — price drops to this level → main long at liquidation risk
 - **Upper trigger** — price rises to this level → hedge shorts at liquidation risk
+
+> **Price source:** `GET /market/{id}/stats` → `indexPrice` field.  
+> This is the same price the platform uses for liquidation calculations.  
+> Orderbook mid price is NOT used — it can spike independently and cause false triggers.
 
 ---
 
@@ -25,7 +30,7 @@ Guardian monitors price 24/7 and closes all positions if either trigger fires:
 ```
 .
 ├── api.py            # 01.xyz REST API client (protobuf transport, session management)
-├── bot_guardian.py   # Monitors mark price, closes all positions on trigger
+├── bot_guardian.py   # Monitors index price, closes all positions on trigger
 ├── bot_opener.py     # Opens long on main + shorts on hedge accounts
 ├── config.py         # Configuration loader (.env)
 ├── helpers.py        # Telegram notifications, hedge split utility
@@ -43,8 +48,8 @@ Guardian monitors price 24/7 and closes all positions if either trigger fires:
 ### 1. Setup
 
 ```bash
-git clone https://github.com/leobayker/01xyz-bot.git
-cd 01xyz-bot
+git clone https://github.com/leobayker/crypto-automation.git
+cd crypto-automation/01xyz-bot
 python3 -m venv venv && source venv/bin/activate
 chmod +x setup.sh && ./setup.sh
 ```
@@ -53,7 +58,7 @@ chmod +x setup.sh && ./setup.sh
 
 ```bash
 cp .env.example .env
-nano .env  # fill in private keys and parameters
+nano .env       # fill in private keys and parameters
 chmod 600 .env
 ```
 
@@ -104,11 +109,12 @@ journalctl -u 01xyz-guardian -f
 ## Configuration
 
 | Variable | Description | Example |
-|----------|-------------|---------|
+|---|---|---|
 | `CLUSTER` | mainnet / devnet | `mainnet` |
 | `SYMBOL` | Market symbol | `SUIUSD` |
 | `TRIGGER_PRICE_LOW` | Close all if price drops here (long at risk) | `0.70` |
 | `TRIGGER_PRICE_HIGH` | Close all if price rises here (shorts at risk) | `1.20` |
+| `TRIGGER_CONFIRMATIONS` | Consecutive trigger hits before closing | `3` |
 | `POLL_INTERVAL_SEC` | Price check interval (seconds) | `5` |
 | `MAIN_PRIVATE_KEY` | Phantom base58 private key, main account | `...` |
 | `HEDGE1_PRIVATE_KEY` | Phantom base58 private key, hedge1 account | `...` |
@@ -126,13 +132,27 @@ journalctl -u 01xyz-guardian -f
 ### Confirmed working endpoints
 
 | Endpoint | Method | Returns |
-|----------|--------|---------|
+|---|---|---|
 | `/info` | GET | All markets: marketId, symbol, decimals, imf |
 | `/user/{pubkey}` | GET | `{"accountIds": [...]}` — NOT positions |
 | `/account/{id}` | GET | positions, balances, margins |
+| `/market/{id}/stats` | GET | indexPrice, markPrice, 24h volume/high/low |
 | `/market/{id}/orderbook` | GET | `{"asks": [[price, size]], "bids": [...]}` |
 | `/time` | GET | Engine timestamp (plain integer, not JSON) |
 | `/action` | POST | protobuf, returns Receipt |
+
+> `/markets/live` is documented but returns 404 on mainnet as of April 2026.
+
+### Price source — index price
+
+Guardian uses `GET /market/{id}/stats` → `indexPrice` as the trigger price:
+
+```python
+resp = requests.get(f"{api_url}/market/{market_id}/stats")
+index_price = resp.json()["indexPrice"]
+```
+
+Fallback to orderbook mid price if the endpoint is unavailable.
 
 ### Authentication flow
 
@@ -147,13 +167,6 @@ journalctl -u 01xyz-guardian -f
 ### Private key format
 
 Phantom wallet → Settings → Export Private Key → base58 string → paste into `.env`
-
-### Mark price
-
-No dedicated endpoint. Calculated as mid price from orderbook:
-```python
-mid = (asks[0][0] + bids[0][0]) / 2
-```
 
 ---
 
